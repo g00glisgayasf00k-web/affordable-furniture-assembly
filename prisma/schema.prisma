@@ -1,0 +1,206 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Roles for application users
+enum Role {
+  CUSTOMER
+  TRADESPERSON
+  ADMIN
+}
+
+model User {
+  id               String       @id @default(cuid())
+  email            String       @unique
+  passwordHash     String
+  name             String?
+  image            String?
+  emailVerified    DateTime?
+  role             Role         @default(CUSTOMER)
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  // Relations
+  jobRequests      JobRequest[] @relation("CustomerJobRequests")
+  quotes           Quote[]      @relation("TradespersonQuotes")
+  reviewsWritten   Review[]     @relation("ReviewsWritten")
+  reviewsReceived  Review[]     @relation("ReviewsReceived")
+  paymentsMade     Payment[]    @relation("PaymentsMade")
+  paymentsReceived Payment[]    @relation("PaymentsReceived")
+
+  // NextAuth relations
+  accounts         Account[]
+  sessions         Session[]
+
+  // Messaging relations
+  messages         Message[]
+}
+
+model Category {
+  id        String        @id @default(cuid())
+  name      String        @unique
+  slug      String        @unique
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  jobRequests JobRequest[]
+}
+
+model JobRequest {
+  id          String    @id @default(cuid())
+  title       String
+  description String
+  location    String
+  budget      Decimal
+  photos      Json?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  // Relations
+  customer   User     @relation("CustomerJobRequests", fields: [customerId], references: [id], onDelete: Cascade)
+  customerId String
+
+  category   Category @relation(fields: [categoryId], references: [id])
+  categoryId String
+
+  quotes     Quote[]
+  reviews    Review[]
+  payments   Payment[]
+  conversation Conversation?
+}
+
+model Quote {
+  id            String      @id @default(cuid())
+  amount        Decimal
+  message       String?
+  accepted      Boolean     @default(false)
+  createdAt     DateTime    @default(now())
+
+  // Relations
+  job        JobRequest @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  jobId      String
+
+  tradesperson   User      @relation("TradespersonQuotes", fields: [tradespersonId], references: [id], onDelete: Cascade)
+  tradespersonId String
+
+  payment    Payment?
+}
+
+model Review {
+  id         String    @id @default(cuid())
+  rating     Int       // 1-5
+  comment    String?
+  createdAt  DateTime  @default(now())
+
+  // Relations
+  job       JobRequest? @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  jobId     String?
+
+  reviewer  User       @relation("ReviewsWritten", fields: [reviewerId], references: [id], onDelete: Cascade)
+  reviewerId String
+
+  reviewee  User       @relation("ReviewsReceived", fields: [revieweeId], references: [id], onDelete: Cascade)
+  revieweeId String
+}
+
+enum PaymentStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  REFUNDED
+}
+
+model Payment {
+  id        String        @id @default(cuid())
+  amount    Decimal
+  status    PaymentStatus @default(PENDING)
+  createdAt DateTime      @default(now())
+
+  // Relations
+  job     JobRequest @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  jobId   String
+
+  quote   Quote?     @relation(fields: [quoteId], references: [id], onDelete: SetNull)
+  quoteId String?    @unique
+
+  payer   User       @relation("PaymentsMade", fields: [payerId], references: [id], onDelete: Cascade)
+  payerId String
+
+  payee   User       @relation("PaymentsReceived", fields: [payeeId], references: [id], onDelete: Cascade)
+  payeeId String
+}
+
+// NextAuth models (per @auth/prisma-adapter)
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+  oauth_token_secret String?
+  oauth_token        String?
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// Messaging system
+model Conversation {
+  id        String    @id @default(cuid())
+  jobId     String    @unique
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  job   JobRequest @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  messages Message[]
+}
+
+model Message {
+  id             String       @id @default(cuid())
+  content        String
+  senderId       String
+  conversationId String
+  createdAt      DateTime     @default(now())
+
+  sender       User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+}
